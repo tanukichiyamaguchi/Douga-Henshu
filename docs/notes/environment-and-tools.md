@@ -134,6 +134,7 @@ uv run python -m vfx matte ../work/<作品>/assets/in.mp4 -o ../work/<作品>/as
 uv run python gen_video.py --prompt "..." --ratio 9:16 --resolution 720p --duration 5 --no-audio --out ../out/shot.mp4
 uv run python gen_video.py --task-id <タスクID> --out ../out/shot.mp4   # 生成済みの結果だけ取り直す（無料）
 uv run python gen_video.py --prompt "画像1の店内で..." --image ../work/<作品>/assets/interior.jpg --ratio 9:16 --resolution 720p --duration 5 --no-audio --out ../out/shot.mp4   # 手元の画像を参考にする
+uv run python gen_video.py --prompt "...女性が [Audio1] のせりふを、口の動きを合わせて話す" --audio-ref ../work/<作品>/assets/vo.mp3 --audio --ratio 9:16 --resolution 720p --duration 20 --out ../out/talk.mp4   # 声を口の動きの手本に渡す（返る音は話し直し）
 uv run python gen_image_openai.py --model gpt-image-2.6-flare --quality high --size 1024x1536 --prompt "..." --out ../out/image.png   # 縦長（横長は 1536x1024。透明の背景は --background transparent）
 uv run python gen_image.py --prompt "..." --out ../out/image.png   # Seedream（予備）
 uv run python gen_music.py --prompt "明るいアコースティック、120BPM" --seconds 30 --out ../out/bgm.mp3
@@ -166,6 +167,9 @@ uv run python gen_sfx.py --prompt "short airy whoosh for a fast camera whip pan"
 - Seedance の参考画像（`--image`）は、公開 URL・BytePlus の素材 ID・手元の画像ファイルのどれか（手元のファイルは
   データ URI にして送る）。役割（role）は `reference_image`（既定）と `first_frame`（`--image-role first_frame`）を
   実際の生成で確認した（2026-11-15）。人物の顔が写った画像は断られることがある（上の 2026-11-15 の節）。
+- Seedance に声を手本として渡す（`--audio-ref`。役割 `reference_audio`）時は、`--audio`（声つき）と一緒に使う。手元の mp3・wav は
+  データ URI にして送る。2026-12-18 に 720p・20 秒で確かめた。返ってくる映像の音は、渡した声そのものではなく話し直した音なので、
+  口の動きだけを使い、声は渡した物を使う（合わせ方は `docs/notes/production-log.md` の 2026-12-18 の医療広告の節）。
 - どれも従量課金。試作は短い秒数・低い解像度から始め、作り直しは原因を特定してから行う。
 - Suno は公式の公開 API がない（2026 年 7 月に招待制プログラムを発表したのみ）ため使わない。
   非公式の API は規約違反・法的リスクがあるので使わない。
