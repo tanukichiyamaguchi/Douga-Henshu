@@ -151,6 +151,8 @@ uv run python gen_sfx.py --prompt "short airy whoosh for a fast camera whip pan"
   - OpenAI: キー登録済み。**`gpt-image-2.5-flare` で実際の生成を確認済み**（1536×1024・約 19 秒・PNG 約 2.3MB）。
     **`gpt-image-2.6-sunburst`・品質 max でも、1440×2560 と 2160×3840 の生成を確認した**（2026-11-17。約 2 分・PNG 4.4〜9.5MB）。
     **`gpt-image-2.6-flare`・品質 high・1024×1536 も確認した**（2026-11-17。透明の背景あり・なしとも 1 枚 9 秒）。
+    **`gpt-image-2.6-flare`・品質 high の絵の直し（`images.edit`。元の絵 1〜2 枚）で、1024×1536・1152×2048・768×2048 の生成を確認した**
+    （2026-12-22。1 枚 7〜45 秒）。`gen_image_openai.py` に直しの機能は無いので、SDK の `images.edit` を直に呼んだ。
     このアカウントでは `gpt-image-2.5-sunburst`・`gpt-image-2.6-flare`・`gpt-image-2.6-sunburst` も使える
     （`GET https://api.openai.com/v1/models` で確認）。OpenAI のキーは `sk-` で始まる。`key_` で始まるのは
     キーの管理番号（ID）で、キーの代わりにはならない。
@@ -161,12 +163,15 @@ uv run python gen_sfx.py --prompt "short airy whoosh for a fast camera whip pan"
     日本語の共有ボイスの探し方: `GET https://api.elevenlabs.io/v1/shared-voices?language=ja`。
     効果音（`gen_sfx.py`）も生成を確認済み（0.5〜0.6 秒・MP3。音量は −14〜−17 LUFS と大きく、ピークが 0 dB を
     超えるものもあるので、動画では `data-volume` 0.3〜0.4 程度に下げる）。
+    いまの契約で同時に送れる要求は 2 つまで（超えると 429 `concurrent_limit_exceeded` が返り、0 バイトのファイルが残った。2026-12-22）。
+    声・BGM・効果音をまとめて作る時は、合わせて 2 つずつ送る。
     このキーには `user_read` 権限が無く、`GET /v1/user/subscription`（プランの確認）は 401 になる。
   - 他に使えるモデル（例）: 映像 `dreamina-seedance-2-0-fast-260128`、画像 `dola-seedream-5-0-pro-260628`。
     一覧は `curl -H "Authorization: Bearer proxy-injected" https://ark.ap-southeast.bytepluses.com/api/v3/models`。
 - Seedance の参考画像（`--image`）は、公開 URL・BytePlus の素材 ID・手元の画像ファイルのどれか（手元のファイルは
   データ URI にして送る）。役割（role）は `reference_image`（既定）と `first_frame`（`--image-role first_frame`）を
   実際の生成で確認した（2026-11-15）。人物の顔が写った画像は断られることがある（上の 2026-11-15 の節）。
+- Seedance の長さは 4 秒（`--duration 4`）でも作れた（2026-12-22。720p・声なし・`--image-role first_frame`。1 本 約 0.92 ドルの見積もり）。
 - Seedance に声を手本として渡す（`--audio-ref`。役割 `reference_audio`）時は、`--audio`（声つき）と一緒に使う。手元の mp3・wav は
   データ URI にして送る。2026-12-18 に 720p・20 秒で確かめた。返ってくる映像の音は、渡した声そのものではなく話し直した音なので、
   口の動きだけを使い、声は渡した物を使う（合わせ方は `docs/notes/production-log.md` の 2026-12-18 の医療広告の節）。
