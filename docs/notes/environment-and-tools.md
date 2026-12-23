@@ -140,6 +140,14 @@ uv run python gen_music.py --prompt "明るいアコースティック、120BPM"
 uv run python gen_sfx.py --prompt "short airy whoosh for a fast camera whip pan" --seconds 0.6 --takes 2 --out ../out/whoosh.mp3
 ```
 
+- ElevenLabs の音楽と効果音は、モデルを選べる（`--model`。2026-12-23 に使った）: 音楽は `music_v2_5`（区間の指定は `chunks`。
+  書き方は `gen_music.py` の先頭）、効果音は `eleven_text_to_sound_v3`（0.5〜30 秒・1 秒 11 クレジット。効果音だけを 4 本ずつ
+  同時に送って通った）。
+- ElevenLabs の音楽の規約（2026-12-23 に検索の結果だけで見た。`elevenlabs.io` は通信先の許可が無く、ページそのものは読んで
+  いない）: 使える範囲は契約プランの表で決まる。今の「Eleven Music Model-Specific Terms」は、自分で申し込むプラン（Creator を
+  含む）に、映画・テレビ・ラジオ・ゲームスタジオ向けを除く、オンラインとオフラインの商用利用を認め、Creator は「個人の利用のみ」、
+  と出た。前の「Eleven Music v1 Terms」は、Creator の広告を不可としている、と出た。広告に使う前に、規約の表の Creator の行を
+  確かめる。
 - **API キーはスクリプトにもリポジトリにも書かない。** クラウド環境のネットワークシークレットとして
   保存し、プロキシが通信時に自動で付ける（スクリプトはダミー値を送る）。
 - **状況（2026-11-14 時点）:** 公式 SDK（`byteplussdk-arkruntime` 3.0.66 / `elevenlabs` 2.78.0）で

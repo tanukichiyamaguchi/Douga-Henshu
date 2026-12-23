@@ -69,6 +69,12 @@ SE_ITEM = re.compile(
     r'<a href="(?P<path>/sound/[^"]+?\.mp3)"',
     re.S,
 )
+# 種類ごとの一覧のページでは、音のリンクが相対（href="mp3/….mp3"）で書かれている
+SE_ANY_ITEM = re.compile(
+    r"<li><span>(?P<name>(?:(?!</li>).)*?)</span>(?P<desc>(?:(?!</li>).)*?)"
+    r'<a href="(?P<href>[^"]+?\.mp3)"',
+    re.S,
+)
 
 OT_SITE = "https://opentracks.com"
 OT_TERMS = [
@@ -154,6 +160,62 @@ def curl(args: list[str], url: str) -> bytes:
 
 def get_text(url: str, extra: list[str] | None = None) -> str:
     return curl(extra or [], url).decode("utf-8", "replace")
+
+
+def get_text_soft(url: str) -> str | None:
+    """取れなければ None を返す（404 など。止まらない）。プロキシに断られた時と、通信の失敗では止まる。"""
+    global _last_request
+    gap = time.monotonic() - _last_request
+    if gap < WAIT:
+        time.sleep(WAIT - gap)
+    result = subprocess.run(
+        ["curl", "-sS", "-A", UA, "-w", "\n[[%{http_code} %{http_connect}]]", url],
+        capture_output=True,
+        check=False,
+    )
+    _last_request = time.monotonic()
+    body = result.stdout.decode("utf-8", "replace")
+    m = re.search(r"\n\[\[(\d+) (\d+)\]\]$", body)
+    code, connect = (m.group(1), m.group(2)) if m else ("000", "000")
+    if connect not in {"000", "200"}:
+        host = urllib.parse.urlsplit(url).hostname
+        sys.exit(
+            f"通信先 {host} は、この環境のネットワークの設定で許可されていません（プロキシの返事 "
+            f"{connect}）。\nこの通信先 1 つを環境の設定に足す提案をして、承認を受けてから使う"
+            "（CLAUDE.md「この環境の前提」）。"
+        )
+    if result.returncode != 0:
+        sys.exit(f"取得に失敗しました: {url}\n{result.stderr.decode('utf-8', 'replace').strip()}")
+    if int(code) >= 400 or not m:
+        return None
+    return body[: m.start()]
+
+
+def http_status(url: str) -> int:
+    """HTTP の番号だけを見る（中身は捨てる。503 などでも止まらない）。プロキシに断られた時と、通信の失敗では止まる。"""
+    global _last_request
+    gap = time.monotonic() - _last_request
+    if gap < WAIT:
+        time.sleep(WAIT - gap)
+    result = subprocess.run(
+        ["curl", "-sS", "-A", UA, "-o", "/dev/null", "-w", "%{http_code} %{http_connect}", url],
+        capture_output=True,
+        check=False,
+    )
+    _last_request = time.monotonic()
+    out = result.stdout.decode("utf-8", "replace").split()
+    code = out[0] if out else "000"
+    connect = out[1] if len(out) > 1 else "000"
+    if connect not in {"000", "200"}:
+        host = urllib.parse.urlsplit(url).hostname
+        sys.exit(
+            f"通信先 {host} は、この環境のネットワークの設定で許可されていません（プロキシの返事 "
+            f"{connect}）。\nこの通信先 1 つを環境の設定に足す提案をして、承認を受けてから使う"
+            "（CLAUDE.md「この環境の前提」）。"
+        )
+    if result.returncode != 0:
+        sys.exit(f"取得に失敗しました: {url}\n{result.stderr.decode('utf-8', 'replace').strip()}")
+    return int(code)
 
 
 def check_out_dir(out: Path) -> Path:
@@ -268,10 +330,98 @@ def se_search(word: str, pages: int) -> tuple[list[dict], int]:
     return items, last
 
 
+_se_pages: list[tuple[str, str]] = []
+
+
+def se_category_pages() -> list[tuple[str, str]]:
+    """種類ごとの一覧のページを、続きのページ（同じ種類の .html）までたどって読む。
+
+    2026-12-17、サイトの検索（search.php）だけがメンテナンス中で 503 を返した（「メンテナンス完了予定時刻
+    2026/12/18 午前中」。一覧のページからの試聴とダウンロードは使えた）。その時に、検索の代わりに使う。
+    """
+    if _se_pages:
+        return _se_pages
+    queue = [f"{SE_SITE}/sound/{f}/" for f in SE_CATEGORIES if f != "voice"]
+    queue.append(f"{SE_SITE}/sound/voice/game.html")  # 声素材の入り口は game.html
+    seen: set[str] = set()
+    while queue:
+        url = queue.pop(0)
+        if url in seen:
+            continue
+        seen.add(url)
+        s = get_text_soft(url)
+        if s is None:
+            print(f"（読めない一覧のページを飛ばした: {url}）")
+            continue
+        _se_pages.append((url, s))
+        folder = urllib.parse.urlsplit(url).path.split("/")[2]
+        for href in re.findall(r'href="([^"#?]+?\.html)"', s):
+            nxt = urllib.parse.urljoin(url, href)
+            parts = urllib.parse.urlsplit(nxt)
+            if (
+                parts.netloc == urllib.parse.urlsplit(SE_SITE).netloc
+                and parts.path.startswith(f"/sound/{folder}/")
+                and nxt not in seen
+            ):
+                queue.append(nxt)
+    print(f"（一覧のページ {len(_se_pages)} 枚を読んだ）")
+    return _se_pages
+
+
+def se_browse(word: str) -> list[dict]:
+    """一覧のページから、名前か説明にその語（ひと続きの文字）を含む音を拾う（サイトの検索と同じ拾い方）。"""
+    items: list[dict] = []
+    seen: set[str] = set()
+    key = norm(word)
+    for url, s in se_category_pages():
+        for m in SE_ANY_ITEM.finditer(s):
+            path = urllib.parse.urlsplit(urllib.parse.urljoin(url, m.group("href"))).path
+            if path in seen or not path.startswith("/sound/"):
+                continue
+            name = one_line(clean(m.group("name")))
+            desc = one_line(clean(m.group("desc")))
+            if key not in norm(name) and key not in norm(desc):
+                continue
+            seen.add(path)
+            folder = path.split("/")[2]
+            items.append(
+                {
+                    "name": name,
+                    "desc": desc,
+                    "path": path,
+                    "folder": folder,
+                    "category": SE_CATEGORIES.get(folder, folder),
+                    "found_by": url,
+                }
+            )
+    return items
+
+
+def se_search_works() -> bool:
+    code = http_status(f"{SE_SITE}/sound/search.php?" + urllib.parse.urlencode({"s": "決定"}))
+    if code >= 500:
+        print(
+            f"効果音ラボの検索が使えない（HTTP {code}。メンテナンス中のことがある）。"
+            "種類ごとの一覧のページから、名前と説明に語を含む音を拾う"
+        )
+        return False
+    return True
+
+
 def se_collect(words: list[str], pages: int) -> list[dict]:
     """語ごとに探して、同じ音を 1 つにまとめる（2 語を一度に入れると、ひと続きの文字として探されて 0 件になる）。"""
     merged: dict[str, dict] = {}
+    use_search = se_search_works()
     for word in words:
+        if not use_search:
+            items = se_browse(word)
+            print(f"「{word}」: {len(items)} 件（一覧のページから）")
+            for it in items:
+                if it["path"] in merged:
+                    merged[it["path"]]["words"].append(word)
+                else:
+                    merged[it["path"]] = {**it, "words": [word]}
+            continue
         items, last = se_search(word, pages)
         more = (
             f"（{last} ページのうち {pages} ページまで読んだ。続きは --pages を増やす）"
@@ -413,7 +563,8 @@ def cmd_bgm_tags(args: argparse.Namespace) -> None:
 
 def parse_list(s: str) -> list[dict]:
     items = []
-    for block in s.split('<div class="bgmlist" ')[1:]:
+    # 2026-12 から、一覧の 1 曲の枠は class="bgmlist bgmlist--memberlocks"（会員向けのボタンつき）。前の形も読む。
+    for block in re.split(r'<div class="bgmlist(?: bgmlist--[a-z-]+)*" ', s)[1:]:
         bgm_id = re.search(r'data-private-bgm="(\d+)"', block)
         title = re.search(
             r'class="bgmlist-tracktitle"><a href="/bgm/detail/\d+">(.*?)</a>'
@@ -521,6 +672,12 @@ def ot_detail(bgm_id: int, track: int = 1) -> dict:
         r'<h1 class="trialL-title">(.*?)<span>\s*written by <a href="/creator/detail/(\d+)">(.*?)</a>',
         s,
         re.S,
+    ) or re.search(
+        # 2026-12 からの形: 題名は h1 だけで、作曲者は次の p（trialL-byline）にある
+        r'<h1 class="trialL-title">(.*?)</h1>\s*<p class="trialL-byline">\s*written by '
+        r'<a href="/creator/detail/(\d+)">(.*?)</a>',
+        s,
+        re.S,
     )
     box = re.search(
         r'<div class="trialL-detail">(.*?)<div class="trialL-below">', s, re.S
@@ -560,13 +717,17 @@ def ot_detail(bgm_id: int, track: int = 1) -> dict:
         "comment": clean(comment.group(1)) if comment else "",
         "tags": [norm(t) for t in tags],
         "vocal": any(norm(t) in VOCAL_TAGS for t in tags),
-        "composer_license": one_line(clean(license_.group(1))) if license_ else "?",
+        # 2026-12 から、曲のページに作曲者の条件の欄が無い（その時は作曲者の紹介文を読む）
+        "composer_license": one_line(clean(license_.group(1))) if license_ else "（曲のページに欄なし）",
     }
 
 
 def ot_composer_terms(composer_id: str) -> str:
     s = get_text(f"{OT_SITE}/creator/detail/{composer_id}")
     m = re.search(r'<p class="creator-mainprof_addLicense">(.*?)</p>', s, re.S)
+    if not m:
+        # 2026-12 からの形: 条件の欄は無く、紹介文（最初の creator-profpara）に、使い方の決まりが書かれている
+        m = re.search(r'<p class="creator-profpara">(.*?)</p>', s, re.S)
     return clean(m.group(1)) if m else ""
 
 
@@ -591,7 +752,10 @@ def warnings_for(info: dict) -> list[str]:
         out.append(
             "歌もの（タグにボーカル・コーラス）。CLAUDE.md の BGM は歌なし。歌の無いトラックがあるかを、コメントで確かめる"
         )
-    if info["composer_license"] != "サイト準拠":
+    if info["composer_license"] == "（曲のページに欄なし）":
+        terms = info.get("composer_terms") or "（作曲者のページで読めなかった）"
+        out.append(f"作曲者の条件の欄が曲のページに無い。作曲者の紹介文（条件が無いかを読んで確かめる）: {terms}")
+    elif info["composer_license"] != "サイト準拠":
         terms = info.get("composer_terms") or "（作曲者のページで読めなかった）"
         out.append(f"作曲者の条件あり（読んで、守れるかを確かめる）: {terms}")
     words = sorted({m.group(0) for m in ELSEWHERE.finditer(info["comment"])})
