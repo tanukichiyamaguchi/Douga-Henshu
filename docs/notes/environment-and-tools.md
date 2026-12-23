@@ -160,6 +160,13 @@ uv run python gen_sfx.py --prompt "short airy whoosh for a fast camera whip pan"
     日本語の共有ボイスの探し方: `GET https://api.elevenlabs.io/v1/shared-voices?language=ja`。
     効果音（`gen_sfx.py`）も生成を確認済み（0.5〜0.6 秒・MP3。音量は −14〜−17 LUFS と大きく、ピークが 0 dB を
     超えるものもあるので、動画では `data-volume` 0.3〜0.4 程度に下げる）。
+    2026-12-23 からは、モデルを選べる（`--model`）: 音楽は `music_v2_5`（区間の指定は `chunks`。書き方は `gen_music.py` の先頭）、
+    効果音は `eleven_text_to_sound_v3`（0.5〜30 秒・1 秒 11 クレジット。4 本ずつ同時に作れた）。
+  - ElevenLabs の音楽の規約（2026-12-23 に検索の結果だけで見た。`elevenlabs.io` は通信先の許可が無く、ページそのものは読んで
+    いない）: 使える範囲は契約プランの表で決まる。今の「Eleven Music Model-Specific Terms」は、自分で申し込むプラン（Creator を
+    含む）に、映画・テレビ・ラジオ・ゲームスタジオ向けを除く、オンラインとオフラインの商用利用を認め、Creator は「個人の利用のみ」、
+    と出た。前の「Eleven Music v1 Terms」は、Creator の広告を不可としている、と出た。広告に使う前に、規約の表の Creator の行を
+    確かめる。
     このキーには `user_read` 権限が無く、`GET /v1/user/subscription`（プランの確認）は 401 になる。
   - 他に使えるモデル（例）: 映像 `dreamina-seedance-2-0-fast-260128`、画像 `dola-seedream-5-0-pro-260628`。
     一覧は `curl -H "Authorization: Bearer proxy-injected" https://ark.ap-southeast.bytepluses.com/api/v3/models`。
