@@ -27,7 +27,8 @@ BASE_URL = os.environ.get("ELEVENLABS_BASE_URL", "https://api.elevenlabs.io")
 def main() -> None:
     parser = argparse.ArgumentParser(description="ElevenLabs で効果音を生成する")
     parser.add_argument("--prompt", required=True, help="効果音の説明（英語の方が意図が伝わりやすい）")
-    parser.add_argument("--seconds", type=float, help="長さ（秒）。省略するとモデルが決める")
+    parser.add_argument("--model", help="モデル（例: eleven_text_to_sound_v3。省略すると API の既定）")
+    parser.add_argument("--seconds", type=float, help="長さ（秒、0.5 以上）。省略するとモデルが決める")
     parser.add_argument("--influence", type=float, help="説明文にどれだけ忠実にするか（0〜1）")
     parser.add_argument("--takes", type=int, default=1, help="作る本数（2 以上なら名前に -1, -2 … を付ける）")
     parser.add_argument("--out", type=Path, required=True, help="保存先（.mp3）")
@@ -36,7 +37,11 @@ def main() -> None:
     client = ElevenLabs(api_key=os.environ.get("ELEVENLABS_API_KEY", DUMMY_KEY), base_url=BASE_URL)
     options = {
         key: value
-        for key, value in {"duration_seconds": args.seconds, "prompt_influence": args.influence}.items()
+        for key, value in {
+            "duration_seconds": args.seconds,
+            "prompt_influence": args.influence,
+            "model_id": args.model,
+        }.items()
         if value is not None
     }
     args.out.parent.mkdir(parents=True, exist_ok=True)

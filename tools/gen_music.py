@@ -21,6 +21,16 @@
     ]
   }
 
+--model music_v2_5 の時は、--plan の書き方が変わる（区間 = chunk。長さは 3000〜120000 ミリ秒で、必ず守られる）:
+  {
+    "chunks": [
+      {"text": "[Intro]", "duration_ms": 3692,
+       "positive_styles": ["uplifting piano house", "130 bpm", "instrumental", "rising build"], "negative_styles": ["vocals"]},
+      {"text": "[Drop]", "duration_ms": 14769,
+       "positive_styles": ["full beat enters on the very first beat"], "negative_styles": ["vocals", "breakdown"]}
+    ]
+  }
+
 前提:
   - API キーはクラウド環境の「ネットワークシークレット」として保存されており、
     通信時にプロキシが自動で付ける。このスクリプトにキーを書かない・渡さない。
@@ -37,7 +47,7 @@ import os
 from pathlib import Path
 
 from elevenlabs.client import ElevenLabs
-from elevenlabs.types import MusicPrompt
+from elevenlabs.types import CompositionPlan, MusicPrompt
 
 DUMMY_KEY = "injected-by-proxy"
 BASE_URL = os.environ.get("ELEVENLABS_BASE_URL", "https://api.elevenlabs.io")
@@ -45,6 +55,7 @@ BASE_URL = os.environ.get("ELEVENLABS_BASE_URL", "https://api.elevenlabs.io")
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="ElevenLabs Music で BGM を生成する")
+    parser.add_argument("--model", help="モデル（例: music_v2_5。省略すると API の既定）")
     parser.add_argument("--prompt", help="曲の雰囲気・楽器・テンポなどの説明（--plan を使う時は不要）")
     parser.add_argument("--plan", type=Path, help="区間ごとの構成を書いた JSON（使い方は先頭の説明を参照）")
     parser.add_argument("--seconds", type=float, default=30.0, help="曲の長さ（秒、既定: 30。--plan の時は区間の合計）")
@@ -57,10 +68,15 @@ def main() -> None:
 
     client = ElevenLabs(api_key=os.environ.get("ELEVENLABS_API_KEY", DUMMY_KEY), base_url=BASE_URL)
     options = {"seed": args.seed} if args.seed is not None else {}
+    if args.model:
+        options["model_id"] = args.model
     if args.plan:
-        plan = MusicPrompt(**json.loads(args.plan.read_text(encoding="utf-8")))
-        total = sum(section.duration_ms for section in plan.sections)
-        print(f"構成: {len(plan.sections)} 区間・合計 {total / 1000:.1f} 秒（区間の長さを守る指定で生成）")
+        data = json.loads(args.plan.read_text(encoding="utf-8"))
+        # 区間の書き方はモデルで違う（music_v1 は sections、music_v2 からは chunks）
+        plan = CompositionPlan(**data) if "chunks" in data else MusicPrompt(**data)
+        parts = plan.chunks if "chunks" in data else plan.sections
+        total = sum(part.duration_ms for part in parts)
+        print(f"構成: {len(parts)} 区間・合計 {total / 1000:.1f} 秒（区間の長さを守る指定で生成）")
         audio = client.music.compose(composition_plan=plan, respect_sections_durations=True, **options)
     else:
         audio = client.music.compose(
